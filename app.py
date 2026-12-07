@@ -43,6 +43,7 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE COLLATE NOCASE,
             category TEXT NOT NULL, token TEXT NOT NULL UNIQUE, active INTEGER NOT NULL DEFAULT 1,
             created_at TEXT NOT NULL, last_sent_at TEXT)''')
+init_db()        
 
 def strip_html(value):
     value = re.sub(r"<[^>]*>", " ", value or "")
