@@ -7,7 +7,9 @@ from html import unescape
 from urllib.parse import urlencode
 from apscheduler.schedulers.background import BackgroundScheduler
 from zoneinfo import ZoneInfo
-import os, re, secrets, sqlite3, smtplib, threading, time
+import os, re, secrets, smtplib, threading, time
+import psycopg
+from psycopg.rows import dict_row
 import requests
 import xml.etree.ElementTree as ET
 
@@ -21,7 +23,7 @@ app = Flask(__name__, static_folder=".", static_url_path="")
 CACHE_SECONDS = 300
 _cache = {"time": 0, "articles": []}
 _cache_lock = threading.Lock()
-DB_PATH = os.path.join(os.path.dirname(__file__), "signalbrief_subscribers.db")
+DATABASE_URL = os.getenv("DATABASE_URL")
 VALID_CATEGORIES = {"All", "World", "Germany & Europe", "Technology", "Business", "Science", "Sports"}
 FEEDS = {
     "World": '(site:bbc.com/news OR site:theguardian.com/world OR site:aljazeera.com) world news when:7d',
@@ -32,18 +34,30 @@ FEEDS = {
     "Sports": '(site:espn.com OR site:bbc.com/sport) sports news when:7d',
 }
 
+
 def db():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    return conn
+    if not DATABASE_URL:
+        raise RuntimeError("DATABASE_URL is not configured.")
+    return psycopg.connect(
+        DATABASE_URL,
+        row_factory=dict_row
+    )
+
 
 def init_db():
     with db() as conn:
-        conn.execute('''CREATE TABLE IF NOT EXISTS subscribers (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE COLLATE NOCASE,
-            category TEXT NOT NULL, token TEXT NOT NULL UNIQUE, active INTEGER NOT NULL DEFAULT 1,
-            created_at TEXT NOT NULL, last_sent_at TEXT)''')
-init_db()        
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS subscribers (
+                id BIGSERIAL PRIMARY KEY,
+                email TEXT NOT NULL UNIQUE,
+                category TEXT NOT NULL,
+                token TEXT NOT NULL UNIQUE,
+                active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                last_sent_at TEXT
+            )
+        """)
+      
 
 def strip_html(value):
     value = re.sub(r"<[^>]*>", " ", value or "")
@@ -113,7 +127,11 @@ def send_weekly_digests():
             articles = fetch_news_for(sub['category'])
             html, plain = digest_content(sub['category'], sub['token'], articles)
             send_email(sub['email'], f"Your SignalBrief weekly digest — {sub['category']}", html, plain)
-            with db() as conn: conn.execute('UPDATE subscribers SET last_sent_at=? WHERE id=?', (datetime.now(timezone.utc).isoformat(), sub['id']))
+            with db() as conn:
+                conn.execute(
+                    'UPDATE subscribers SET last_sent_at=%s WHERE id=%s',
+                    (datetime.now(timezone.utc).isoformat(), sub['id'])
+                )
             print('Newsletter sent to', sub['email'])
         except Exception as exc: print('Could not send newsletter to', sub['email'], ':', exc)
 
@@ -139,38 +157,64 @@ def news():
     return jsonify({'articles': [], 'error': 'No publisher feeds could be reached. Check your internet connection and try again.', 'feed_errors': errors}), 502
 
 @app.post('/api/subscribe')
+
+@app.post('/api/subscribe')
 def subscribe():
-    data = request.get_json(silent=True) or {}; email = str(data.get('email', '')).strip().lower(); category = str(data.get('category', 'All')).strip()
-    if len(email) > 254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email): return jsonify({'error': 'Please enter a valid email address.'}), 400
-    if category not in VALID_CATEGORIES: return jsonify({'error': 'Please choose a valid news topic.'}), 400
+    data = request.get_json(silent=True) or {}
+    email = str(data.get('email', '')).strip().lower()
+    category = str(data.get('category', 'All')).strip()
+
+    if len(email) > 254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        return jsonify({'error': 'Please enter a valid email address.'}), 400
+
+    if category not in VALID_CATEGORIES:
+        return jsonify({'error': 'Please choose a valid news topic.'}), 400
+
     token = secrets.token_urlsafe(32)
+
     try:
         with db() as conn:
-            existing = conn.execute('SELECT id FROM subscribers WHERE email=?', (email,)).fetchone()
+            existing = conn.execute(
+                'SELECT id FROM subscribers WHERE email=%s',
+                (email,)
+            ).fetchone()
+
             if existing:
-                conn.execute('UPDATE subscribers SET category=?, active=1, token=? WHERE id=?', (category, token, existing['id']))
+                conn.execute(
+                    'UPDATE subscribers SET category=%s, active=1, token=%s WHERE id=%s',
+                    (category, token, existing['id'])
+                )
                 message = 'Your subscription preferences have been updated.'
             else:
-                conn.execute('INSERT INTO subscribers(email,category,token,created_at) VALUES(?,?,?,?)', (email, category, token, datetime.now(timezone.utc).isoformat()))
+                conn.execute(
+                    'INSERT INTO subscribers(email,category,token,created_at) VALUES(%s,%s,%s,%s)',
+                    (email, category, token, datetime.now(timezone.utc).isoformat())
+                )
                 message = 'You are subscribed! Your weekly digest is scheduled for Monday at 8:00 AM (Berlin time).'
-    except sqlite3.IntegrityError: return jsonify({'error': 'That email address is already subscribed.'}), 409
+
+    except psycopg.errors.UniqueViolation:
+        return jsonify({'error': 'That email address is already subscribed.'}), 409
+
     return jsonify({'ok': True, 'message': message})
+
 
 @app.get('/unsubscribe/<token>')
 def unsubscribe(token):
-    with db() as conn: cur = conn.execute('UPDATE subscribers SET active=0 WHERE token=?', (token,))
-    if cur.rowcount:
-        return Response('<h2>You are unsubscribed.</h2><p>You will no longer receive SignalBrief weekly emails.</p>', mimetype='text/html')
-    return Response('<h2>Link not found</h2><p>This unsubscribe link may already have been used.</p>', status=404, mimetype='text/html')
+    with db() as conn:
+        cur = conn.execute(
+            'UPDATE subscribers SET active=0 WHERE token=%s',
+            (token,)
+        )
 
-if __name__ == '__main__':
-    init_db()
-    scheduler = BackgroundScheduler(timezone=ZoneInfo('Europe/Berlin'))
-    scheduler.add_job(send_weekly_digests, 'cron', day_of_week='mon', hour=8, minute=0, id='weekly_newsletter', replace_existing=True)
-    scheduler.start()
-    print('\nSignalBrief is starting.'); print('Open: http://127.0.0.1:5000')
-    print('Weekly newsletter schedule: Monday 08:00 Europe/Berlin.')
-    if not all(os.getenv(k) for k in ['SMTP_HOST','SMTP_USER','SMTP_PASSWORD']): print('NOTE: Configure SMTP settings in .env to send real emails.')
-    print('Keep this window open; press Ctrl+C to stop.\n')
-    try: app.run(host='127.0.0.1', port=5000, debug=False, use_reloader=False)
-    finally: scheduler.shutdown()
+    if cur.rowcount:
+        return Response(
+            '<h2>You are unsubscribed.</h2><p>You will no longer receive weekly emails.</p>',
+            mimetype='text/html'
+        )
+
+    return Response(
+        '<h2>Link not found</h2><p>This unsubscribe link may already have been used.</p>',
+        status=404,
+        mimetype='text/html'
+    )
+
