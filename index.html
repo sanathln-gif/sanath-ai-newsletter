@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="SignalBrief — useful news from trusted publishers across the world.">
+<meta name="description" content="Sanath AI Newsletter — useful news from trusted publishers across the world.">
 <meta name="theme-color" content="#f7f7f4">
-<title>SignalBrief — News that matters</title>
+<title>Sanath AI Newsletter — News that matters</title>
 <style>
 :root{color-scheme:light;--bg:#f7f7f4;--surface:#fff;--surface2:#efefeb;--text:#171916;--muted:#6d716b;--line:#dedfd8;--accent:#315c48;--soft:#e5eee8;--shadow:0 12px 35px rgba(20,30,22,.06);--radius:18px}
 [data-theme=dark]{color-scheme:dark;--bg:#111512;--surface:#191f1b;--surface2:#222a24;--text:#edf1eb;--muted:#a3ada4;--line:#303a32;--accent:#9ac4a8;--soft:#26392d;--shadow:0 12px 35px rgba(0,0,0,.2)}
@@ -32,7 +32,7 @@ footer{border-top:1px solid var(--line);padding:24px 0 35px;color:var(--muted);f
 <body>
 <div class="wrap">
 <header class="topbar">
-<a class="brand" href="#" aria-label="SignalBrief home">signal<span>brief</span>.</a>
+<a class="brand" href="#" aria-label="Sanath AI Newsletter home">sanath<span> ai newsletter</span></a>
 <button class="menu-btn" id="menuBtn" aria-expanded="false" aria-controls="nav">Menu</button>
 <nav id="nav" aria-label="Main navigation"><a href="#latest">Latest news</a><a href="#categories">Categories</a><a href="#sources">Sources</a><a href="#about">About</a></nav>
 <button class="theme-btn" id="themeBtn" aria-label="Switch colour theme">◐ Theme</button>
@@ -59,10 +59,10 @@ footer{border-top:1px solid var(--line);padding:24px 0 35px;color:var(--muted);f
 </div></div>
 </section>
 <section id="latest">
-<div class="section-head"><div><h2>Latest briefings</h2><p>Headlines are fetched by the local SignalBrief service from Google News RSS searches covering the publishers listed below.</p></div></div>
+<div class="section-head"><div><h2>Latest briefings</h2><p>Headlines are fetched by the local Sanath AI Newsletter service from Google News RSS searches covering the publishers listed below.</p></div></div>
 <div class="statusbar"><div class="status-left"><span class="live-dot"></span><span id="feedStatus">Preparing news feeds…</span></div><button class="refresh" id="refreshBtn">↻ Refresh news</button></div>
 <div class="articles" id="articleGrid"><div class="empty">Loading the latest headlines…</div></div>
-<div class="notice">News links open the original publisher’s article. Headlines and summaries come from RSS search results. The local service must be running for live headlines to load.</div>
+<div class="notice">News links open the original publisher’s article. Headlines and summaries come from RSS search results. Headlines are gathered from the listed publishers.</div>
 </section>
 <section id="sources" style="padding-top:26px">
 <div class="section-head"><div><h2>Our news sources</h2><p>A starting mix of established English-language publishers.</p></div></div>
@@ -78,25 +78,25 @@ footer{border-top:1px solid var(--line);padding:24px 0 35px;color:var(--muted);f
 </main>
 
 <section class="newsletter" id="newsletter" aria-labelledby="newsletterTitle">
- <div class="newsletter-copy"><div class="eyebrow">THE SIGNALBRIEF WEEKLY</div><h2 id="newsletterTitle">The week, in your inbox.</h2><p>Choose the news you care about. Get a concise email digest every Monday, with links to the original reporting.</p></div>
+ <div class="newsletter-copy"><div class="eyebrow">SANATH AI NEWSLETTER WEEKLY</div><h2 id="newsletterTitle">The week, in your inbox.</h2><p>Choose the news you care about. Get a concise email digest every Monday, with links to the original reporting.</p></div>
  <form class="newsletter-form" id="newsletterForm">
   <select id="newsletterCategory" name="category" aria-label="Choose a news topic" required>
    <option value="All">All news topics</option><option>World</option><option>Germany &amp; Europe</option><option>Technology</option><option>Business</option><option>Science</option><option>Sports</option>
   </select>
   <input id="newsletterEmail" name="email" type="email" placeholder="you@example.com" autocomplete="email" required maxlength="254" aria-label="Your email address">
   <button id="newsletterSubmit" type="submit">Subscribe</button>
-  <p class="newsletter-note">Free weekly email. Unsubscribe at any time. Your address is used only for this newsletter.</p>
+  <label class="newsletter-note" style="display:flex;gap:8px;align-items:flex-start"><input id="newsletterConsent" type="checkbox" required style="width:auto;height:auto;margin-top:3px"><span>I agree to receive the Sanath AI Newsletter by email every week. I understand I can unsubscribe at any time.</span></label>
   <p class="newsletter-message" id="newsletterMessage" role="status" aria-live="polite"></p>
  </form>
 </section>
-<footer><span>© 2026 SignalBrief · Independent news reader concept</span><span><a href="#about">About</a> · <a href="#sources">Sources</a> · <a href="#latest">Latest news</a></span></footer>
+<footer><span>© 2026 Sanath AI Newsletter · Independent news reader concept</span><span><a href="#about">About</a> · <a href="#sources">Sources</a> · <a href="#latest">Latest news</a></span></footer>
 </div>
 <script>
 const root=document.documentElement;
 const themeBtn=document.getElementById('themeBtn');
-const savedTheme=localStorage.getItem('signalbrief-theme');
+const savedTheme=localStorage.getItem('sanath-ai-newsletter-theme');
 if(savedTheme)root.dataset.theme=savedTheme;
-themeBtn.addEventListener('click',()=>{const next=root.dataset.theme==='dark'?'light':'dark';root.dataset.theme=next;localStorage.setItem('signalbrief-theme',next)});
+themeBtn.addEventListener('click',()=>{const next=root.dataset.theme==='dark'?'light':'dark';root.dataset.theme=next;localStorage.setItem('sanath-ai-newsletter-theme',next)});
 const menuBtn=document.getElementById('menuBtn'),nav=document.getElementById('nav');
 menuBtn.addEventListener('click',()=>{const open=nav.classList.toggle('open');menuBtn.setAttribute('aria-expanded',String(open))});
 nav.querySelectorAll('a').forEach(a=>a.addEventListener('click',()=>{nav.classList.remove('open');menuBtn.setAttribute('aria-expanded','false')}));
@@ -139,7 +139,7 @@ async function loadNews(){
    if(!allArticles.length)grid.innerHTML='<div class="empty">The news service is running, but no headlines were returned. Try again in a moment.</div>';
  }catch(error){
    statusEl.textContent='Could not connect to the local news service.';
-   grid.innerHTML='<div class="empty">The news server is not running or could not reach the news feeds. Start it using START_SIGNALBRIEF.bat, then refresh this page.<br><br><small>'+esc(error.message)+'</small></div>';
+   grid.innerHTML='<div class="empty">The news server is not running or could not reach the news feeds. Please refresh the page in a moment.<br><br><small>'+esc(error.message)+'</small></div>';
  }
  btn.disabled=false;btn.textContent='↻ Refresh news';
 }
@@ -154,9 +154,9 @@ newsletterForm.addEventListener('submit',async(event)=>{
  const submit=document.getElementById('newsletterSubmit'),message=document.getElementById('newsletterMessage');
  submit.disabled=true;submit.textContent='Subscribing…';message.classList.remove('error');message.textContent='';
  try{
-  const response=await fetch('/api/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:document.getElementById('newsletterEmail').value.trim(),category:document.getElementById('newsletterCategory').value})});
+  const response=await fetch('/api/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:document.getElementById('newsletterEmail').value.trim(),category:document.getElementById('newsletterCategory').value,consent:document.getElementById('newsletterConsent').checked})});
   const data=await response.json();if(!response.ok)throw new Error(data.error||'Subscription failed. Please try again.');
-  message.textContent=data.message||'You are subscribed! Please check your inbox.';newsletterForm.reset();
+  message.textContent=data.message||'You are subscribed!';newsletterForm.reset();
  }catch(error){message.textContent=error.message;message.classList.add('error')}
  finally{submit.disabled=false;submit.textContent='Subscribe'}
 });
