@@ -366,39 +366,59 @@ def admin_send_weekly():
     if not NEWSLETTER_JOB_TOKEN or not secrets.compare_digest(supplied, NEWSLETTER_JOB_TOKEN):
         return jsonify({"error": "Unauthorized"}), 401
 
+    # A dry run is deliberately read-only: it does not call Brevo, change
+    # list memberships, create campaigns, or send emails.
+    dry_run = request.headers.get("X-Dry-Run", "false").strip().lower() == "true"
+
     try:
         ensure_database()
-        lists = ensure_brevo_lists()
-
-        # Reconcile every active subscriber before sending anything. This removes
-        # stale cross-topic memberships left by previous app versions/tests.
         with db() as conn:
             subscribers = conn.execute(
                 "SELECT email, category FROM subscribers WHERE active=1"
             ).fetchall()
 
-        for subscriber in subscribers:
-            sync_brevo_contact(subscriber["email"], subscriber["category"])
-
         results = []
-        for category, list_id in lists.items():
+        for category in VALID_CATEGORIES:
             category_subscribers = [
                 item for item in subscribers if item["category"] == category
             ]
             if not category_subscribers:
                 results.append({
-                    "category": category, "status": "skipped", "subscribers": 0
+                    "category": category, "status": "would_skip" if dry_run else "skipped",
+                    "subscribers": 0
                 })
                 continue
 
-            campaign_id, story_count = send_campaign(category, list_id)
+            if dry_run:
+                results.append({
+                    "category": category,
+                    "status": "dry_run_only",
+                    "subscribers": len(category_subscribers),
+                    "campaign_would_be_created": True,
+                    "email_would_be_sent": True
+                })
+                continue
+
+            lists = ensure_brevo_lists()
+
+            # Reconcile memberships immediately before sending. Each active
+            # subscriber is kept in their one selected category list.
+            for subscriber in category_subscribers:
+                sync_brevo_contact(subscriber["email"], category)
+
+            campaign_id, story_count = send_campaign(category, lists[category])
             results.append({
                 "category": category, "status": "submitted",
                 "subscribers": len(category_subscribers),
                 "campaign_id": campaign_id, "stories": story_count
             })
 
-        return jsonify({"ok": True, "results": results})
+        return jsonify({
+            "ok": True,
+            "mode": "dry_run" if dry_run else "live_send",
+            "emails_sent": 0 if dry_run else None,
+            "results": results
+        })
     except Exception:
         app.logger.exception("Weekly campaign run failed")
         return jsonify({"error": "The weekly campaign could not be completed. Check Render logs."}), 500
