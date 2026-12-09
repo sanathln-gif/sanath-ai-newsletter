@@ -134,27 +134,38 @@ def ensure_brevo_lists():
     return result
 
 def sync_brevo_contact(email, category):
+    """Ensure a contact belongs to exactly one managed newsletter list."""
+    if category not in VALID_CATEGORIES:
+        raise ValueError("Invalid newsletter category.")
+
     lists = ensure_brevo_lists()
-    all_ids = list(lists.values())
     selected_id = lists[category]
+    managed_ids = set(lists.values())
     encoded_email = requests.utils.quote(email, safe="")
-    update_payload = {
-        "listIds": [selected_id],
-        "unlinkListIds": [item for item in all_ids if item != selected_id],
-        "emailBlacklisted": False,
-    }
-    # Existing contacts must be updated with PUT so old topic lists are removed.
+
     try:
-        brevo_request("GET", "/contacts/" + encoded_email)
-        brevo_request("PUT", "/contacts/" + encoded_email, update_payload)
+        contact = brevo_request("GET", "/contacts/" + encoded_email)
     except RuntimeError as exc:
         if "(404)" not in str(exc):
             raise
+        # New contact: add it only to the selected category list.
         brevo_request("POST", "/contacts", {
             "email": email,
             "listIds": [selected_id],
             "emailBlacklisted": False,
         })
+        return
+
+    # Include every currently assigned list, not just our seven managed lists.
+    # This cleans up memberships left behind by earlier versions of the app.
+    current_ids = set(contact.get("listIds", []))
+    unlink_ids = (managed_ids | current_ids) - {selected_id}
+
+    brevo_request("PUT", "/contacts/" + encoded_email, {
+        "listIds": [selected_id],
+        "unlinkListIds": sorted(unlink_ids),
+        "emailBlacklisted": False,
+    })
 
 def remove_brevo_contact(email):
     lists = ensure_brevo_lists()
@@ -354,24 +365,39 @@ def admin_send_weekly():
     supplied = request.headers.get("X-Job-Token", "")
     if not NEWSLETTER_JOB_TOKEN or not secrets.compare_digest(supplied, NEWSLETTER_JOB_TOKEN):
         return jsonify({"error": "Unauthorized"}), 401
+
     try:
         ensure_database()
         lists = ensure_brevo_lists()
+
+        # Reconcile every active subscriber before sending anything. This removes
+        # stale cross-topic memberships left by previous app versions/tests.
+        with db() as conn:
+            subscribers = conn.execute(
+                "SELECT email, category FROM subscribers WHERE active=1"
+            ).fetchall()
+
+        for subscriber in subscribers:
+            sync_brevo_contact(subscriber["email"], subscriber["category"])
+
         results = []
         for category, list_id in lists.items():
-            with db() as conn:
-                count = conn.execute(
-                    "SELECT COUNT(*) AS n FROM subscribers WHERE active=1 AND category=%s",
-                    (category,)
-                ).fetchone()["n"]
-            if count == 0:
-                results.append({"category": category, "status": "skipped", "subscribers": 0})
+            category_subscribers = [
+                item for item in subscribers if item["category"] == category
+            ]
+            if not category_subscribers:
+                results.append({
+                    "category": category, "status": "skipped", "subscribers": 0
+                })
                 continue
+
             campaign_id, story_count = send_campaign(category, list_id)
             results.append({
                 "category": category, "status": "submitted",
-                "subscribers": count, "campaign_id": campaign_id, "stories": story_count
+                "subscribers": len(category_subscribers),
+                "campaign_id": campaign_id, "stories": story_count
             })
+
         return jsonify({"ok": True, "results": results})
     except Exception:
         app.logger.exception("Weekly campaign run failed")
